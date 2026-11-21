@@ -1,0 +1,7 @@
+# Không commit key / cấu hình cá nhân
+.env
+*.key
+config.toml
+*.bak-*
+.DS_Store
+Thumbs.db
