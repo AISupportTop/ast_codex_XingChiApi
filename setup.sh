@@ -47,8 +47,13 @@ case "$CODE" in
   403) fail 'Key bị từ chối (403). Kiểm tra key còn bật và nhóm (group) của key.';;
   *) fail "Không gọi được $BASE_URL/models (HTTP $CODE): $(head -c 200 "$TMP")";;
 esac
-MODELS=$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((j.data||[]).map(m=>m.id).filter(Boolean).join("\n"))' "$TMP")
-[ -n "$MODELS" ] || fail 'Key không có model nào. Khi tạo key, chọn nhóm (Group) có model GPT.'
+MODELS=$(node -e '
+const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
+const skip=/image|embedding|whisper|tts|audio|moderation|auto-review|dall-e|realtime/;
+const ids=(j.data||[]).map(m=>m.id).filter(id=>id&&!skip.test(id));
+const prefer=["gpt-6-astra","gpt-6","gpt-6.1-terra","gpt-6.1-sol","gpt-6-sol","gpt-5.6","gpt-5.5","gpt-5.3-codex-spark"];
+console.log([...prefer.filter(p=>ids.includes(p)),...ids.filter(i=>!prefer.includes(i)).sort().reverse()].join("\n"))' "$TMP")
+[ -n "$MODELS" ] || fail 'Key không có model nào dùng để viết code. Khi tạo key, chọn nhóm (Group) có model GPT.'
 ok "Model khả dụng: $(echo "$MODELS" | paste -sd, -)"
 if [ -n "$MODEL" ] && ! grep -qx "$MODEL" <<<"$MODELS"; then warn "Model '$MODEL' không có, sẽ chọn lại."; MODEL=""; fi
 if [ -z "$MODEL" ]; then

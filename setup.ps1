@@ -60,11 +60,22 @@ if ($existing) {
     if ($ans -match '^[yY]') { $key = $existing }
 }
 if (-not $key) {
-    $sec = Read-Host '    Dán key (sk-..., ký tự sẽ được ẩn)' -AsSecureString
+    # Cách dễ nhất: bấm biểu tượng sao chép ở trang API Keys rồi chạy script — script đọc thẳng từ clipboard
+    $clip = ''
+    try { $clip = (Get-Clipboard -ErrorAction Stop | Out-String).Trim() } catch { }
+    if ($clip -match '^sk-\S{20,}$') {
+        $ans = Read-Host ("    Thấy key trong clipboard: {0}…{1}. Dùng key này? (y/n)" -f $clip.Substring(0, 6), $clip.Substring($clip.Length - 4))
+        if ($ans -match '^[yY]') { $key = $clip }
+    }
+}
+if (-not $key) {
+    Write-Host '    Mẹo: sao chép key ở trang API Keys trước, rồi bấm chuột phải để dán (ô nhập sẽ không hiện ký tự).'
+    $sec = Read-Host '    Dán key (sk-...)' -AsSecureString
     $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
     try { $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr).Trim() } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 }
-if (-not $key.StartsWith('sk-') -or $key.Length -lt 20) { Fail 'Key không đúng dạng sk-... Kiểm tra lại trang Keys.' }
+if (-not $key) { Fail 'Chưa nhập key (ô nhập đang trống). Sao chép key rồi chạy lại script.' }
+if (-not $key.StartsWith('sk-') -or $key.Length -lt 20) { Fail "Key không đúng dạng (dài $($key.Length) ký tự, cần bắt đầu bằng sk- và dài khoảng 40–50 ký tự). Bạn có dán nhầm chữ mẫu không?" }
 
 # ---------------------------------------------------------------- 4. Kiểm tra key + chọn model
 Step 4 'Kiểm tra key và lấy danh sách model'
@@ -76,14 +87,19 @@ try {
     if ($code -eq 403) { Fail 'Key bị từ chối (403). Kiểm tra key còn bật và nhóm (group) của key.' }
     Fail "Không gọi được $BaseUrl/models: $($_.Exception.Message)"
 }
-$models = @($res.data | ForEach-Object { $_.id } | Where-Object { $_ })
-if (-not $models.Count) { Fail 'Key không có model nào. Khi tạo key, chọn nhóm (Group) có model GPT.' }
-Ok ("Model khả dụng: " + ($models -join ', '))
+$all = @($res.data | ForEach-Object { $_.id } | Where-Object { $_ })
+# bỏ model không dùng để viết code (tạo ảnh, review…), xếp model hay dùng lên trước
+$text = @($all | Where-Object { $_ -notmatch 'image|embedding|whisper|tts|audio|moderation|auto-review|dall-e|realtime' })
+$prefer = @('gpt-6-astra', 'gpt-6', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-5.6', 'gpt-5.5', 'gpt-5.3-codex-spark')
+$models = @($prefer | Where-Object { $text -contains $_ }) + @($text | Where-Object { $prefer -notcontains $_ } | Sort-Object -Descending)
+if (-not $models.Count) { Fail 'Key không có model nào dùng để viết code. Khi tạo key, chọn nhóm (Group) có model GPT.' }
+Ok ("{0} model viết code (bỏ qua {1} model ảnh/review)" -f $models.Count, ($all.Count - $models.Count))
 
 if ($Model -and ($models -notcontains $Model)) { Warn "Model '$Model' không có trong danh sách, sẽ chọn lại."; $Model = '' }
 if (-not $Model) {
     if ($models.Count -eq 1) { $Model = $models[0] }
     else {
+        Write-Host '    Model đôi khi quá tải (503); nếu model đã chọn không chạy, dùng tim-model.ps1 để tự tìm.'
         for ($i = 0; $i -lt $models.Count; $i++) { Write-Host ("    {0}) {1}" -f ($i + 1), $models[$i]) }
         $pick = Read-Host "    Chọn model (1-$($models.Count), Enter = 1)"
         $idx = 0; if ($pick -match '^\d+$') { $idx = [Math]::Min([Math]::Max([int]$pick - 1, 0), $models.Count - 1) }
@@ -126,10 +142,11 @@ Ok $cfg
 Write-Host "`n=== Hoàn tất ===" -ForegroundColor Green
 Write-Host @"
 Tiếp theo:
-  1. ĐÓNG cửa sổ PowerShell / VS Code / Antigravity đang mở rồi mở lại
-     (để mọi terminal nhận biến XINGCHI_API_KEY).
+  1. ĐÓNG cửa sổ PowerShell / VS Code / Antigravity / app Codex đang mở rồi mở lại
+     (để mọi chương trình nhận biến XINGCHI_API_KEY).
   2. cd vào thư mục dự án của bạn và gõ:   codex
   3. Gõ thử:  giải thích cấu trúc thư mục này
 
-Gặp lỗi? Xem mục "Xử lý lỗi" trong README.
+Model báo 503?  powershell -ExecutionPolicy Bypass -File .\tim-model.ps1 -SetDefault
+Gặp lỗi khác? Xem mục "Xử lý lỗi" trong README.
 "@
